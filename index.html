@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Jardín J&R</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+
+<style>
+:root{
+  --bg:#f6f8f5;
+  --accent:#8fb996;
+  --panel:#ffffff;
+  --text:#3b4a3f;
+}
+
+body{
+  margin:0;
+  font-family:'Inter', system-ui;
+  background:var(--bg);
+  color:var(--text);
+  text-align:center;
+}
+
+header{
+  padding:30px 16px;
+}
+
+header h1{
+  font-family:'Playfair Display', serif;
+  font-size:2.2rem;
+}
+
+.music button{
+  background:var(--accent);
+  border:none;
+  color:white;
+  padding:8px 16px;
+  border-radius:20px;
+  cursor:pointer;
+}
+
+.toolbar{
+  display:flex;
+  justify-content:center;
+  gap:10px;
+  padding:12px;
+  background:white;
+  position:sticky;
+  top:0;
+  z-index:10;
+}
+
+.toolbar button{
+  border:1px solid var(--accent);
+  padding:8px 14px;
+  border-radius:20px;
+  cursor:pointer;
+}
+
+.toolbar button.active{
+  background:var(--accent);
+  color:white;
+}
+
+canvas{
+  display:block;
+  margin:20px auto;
+  width:100%;
+  max-width:900px;
+  height:500px;
+  border-radius:18px;
+  background:white;
+  box-shadow:0 20px 40px rgba(0,0,0,.15);
+  touch-action:none;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>Nuestro jardín 🌷</h1>
+ <p> Este jardín es nuestro refugio:<br> cada flor que dibujamos es un gesto de amor<br> que dejamos crecer juntos. </p>
+
+  <div class="music">
+    <button id="playPause">Reproducir</button>
+    <input type="range" id="volume" min="0" max="1" step="0.01" value="0.5">
+  </div>
+</header>
+
+<div class="toolbar">
+  <button id="draw" class="active">Dibujar</button>
+  <button id="erase">Borrador</button>
+  <input type="color" id="color" value="#5c8d89">
+  <input type="range" id="size" min="2" max="30" value="6">
+</div>
+
+<canvas id="canvas"></canvas>
+
+<audio id="music" loop>
+  <source src="audio/cancion.mp3" type="audio/mpeg">
+</audio>
+
+<footer style="margin:20px;font-size:.85rem;"> J&R ·Te quiero mucho. </footer>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyDE0bNtPaLmdJRP_cUy7CMKgmroA2yCm7I",
+  authDomain: "jardin-jr.firebaseapp.com",
+  projectId: "jardin-jr",
+});
+
+const db = firebase.firestore();
+const gardenRef = db.collection("gardens").doc("jr");
+
+/* AUDIO */
+const music = document.getElementById("music");
+const playPause = document.getElementById("playPause");
+const volume = document.getElementById("volume");
+
+music.volume = volume.value;
+playPause.onclick = () => {
+  if (music.paused) {
+    music.play();
+    playPause.textContent = "Pausar";
+  } else {
+    music.pause();
+    playPause.textContent = "Reproducir";
+  }
+};
+volume.oninput = e => music.volume = e.target.value;
+
+/* CANVAS */
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let drawing=false, mode="draw", lastX=0, lastY=0;
+
+function resizeCanvas(){
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width;
+  canvas.height = rect.height;
+}
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+
+function getPos(e){
+  const r=canvas.getBoundingClientRect();
+  const t=e.touches?e.touches[0]:e;
+  return {x:t.clientX-r.left,y:t.clientY-r.top};
+}
+
+function start(e){
+  drawing=true;
+  const p=getPos(e);
+  lastX=p.x; lastY=p.y;
+}
+
+function draw(e){
+  if(!drawing) return;
+  e.preventDefault();
+  const p=getPos(e);
+
+  ctx.beginPath();
+  ctx.moveTo(lastX,lastY);
+  ctx.lineTo(p.x,p.y);
+  ctx.lineCap="round";
+  ctx.lineWidth=document.getElementById("size").value;
+  ctx.strokeStyle=document.getElementById("color").value;
+  ctx.globalCompositeOperation=mode==="erase"?"destination-out":"source-over";
+  ctx.stroke();
+
+  lastX=p.x; lastY=p.y;
+}
+
+function stop(){
+  if(!drawing) return;
+  drawing=false;
+  ctx.globalCompositeOperation="source-over";
+  gardenRef.set({ image: canvas.toDataURL() });
+}
+
+canvas.addEventListener("mousedown",start);
+canvas.addEventListener("mousemove",draw);
+canvas.addEventListener("mouseup",stop);
+canvas.addEventListener("mouseleave",stop);
+canvas.addEventListener("touchstart",start,{passive:false});
+canvas.addEventListener("touchmove",draw,{passive:false});
+canvas.addEventListener("touchend",stop);
+
+document.getElementById("draw").onclick=()=>setMode("draw");
+document.getElementById("erase").onclick=()=>setMode("erase");
+
+function setMode(m){
+  mode=m;
+  document.querySelectorAll(".toolbar button").forEach(b=>b.classList.remove("active"));
+  document.getElementById(m).classList.add("active");
+}
+
+/* CARGAR JARDÍN */
+gardenRef.onSnapshot(doc=>{
+  if(doc.exists){
+    const img=new Image();
+    img.onload=()=>ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    img.src=doc.data().image;
+  }
+});
+</script>
+
+</body>
+</html>
